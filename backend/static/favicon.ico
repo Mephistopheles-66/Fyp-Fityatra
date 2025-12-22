@@ -1,0 +1,8 @@
+from fastapi.staticfiles import StaticFiles
+app.mount("/static", StaticFiles(directory="static"), name="static")
+@app.get("/")
+def root():
+    return {
+        "message": "FitYatra backend is running!",
+        "info": "Visit /docs for API documentation"
+    }

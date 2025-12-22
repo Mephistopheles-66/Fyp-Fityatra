@@ -1,0 +1,7 @@
+{
+    "git.ignoreLimitWarning": true,
+     "python.pythonPath": "/Users/space/Fityatra/backend/venv/bin/python",
+    "python.envFile": "${workspaceFolder}/.env"
+}
+
+
