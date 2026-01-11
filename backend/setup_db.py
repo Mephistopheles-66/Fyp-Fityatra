@@ -4,7 +4,7 @@ Creates tables and adds initial data
 """
 import asyncio
 from app.core.database import engine, Base
-from app.models.models import User, Gym, Attendance, Subscription
+from app.models.models import User, Gym, Attendance, Subscription, Article, Leaderboard, Workout
 from sqlalchemy.orm import sessionmaker
 from argon2 import PasswordHasher
 from datetime import datetime, timedelta
