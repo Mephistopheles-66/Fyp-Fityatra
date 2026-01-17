@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
-import { 
-  View, 
-  TextInput, 
-  TouchableOpacity, 
-  Text, 
-  StyleSheet, 
-  KeyboardAvoidingView, 
-  Platform, 
-  Alert, 
-  SafeAreaView,
+import {
+  View,
+  TextInput,
+  TouchableOpacity,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
   ActivityIndicator,
   ScrollView
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../src/services/apiService';
@@ -32,16 +32,7 @@ export default function Login() {
 
     setLoading(true);
     try {
-      console.log('Starting login process...');
       await ApiService.login(email, password);
-      console.log('Login successful, fetching user data...');
-      
-      // Get user info to verify login
-      const user = await ApiService.getCurrentUser();
-      console.log('User data received:', user.name);
-      
-      // Navigate directly to home screen
-      console.log('Navigating to home screen...');
       router.replace('/(tabs)/home');
     } catch (error: any) {
       console.error('Login error:', error);
@@ -165,7 +156,7 @@ export default function Login() {
               activeOpacity={0.7}
             >
               <Text style={styles.signupText}>
-                Don't have an account? <Text style={styles.signupTextBold}>Sign Up</Text>
+                {"Don't have an account?"} <Text style={styles.signupTextBold}>Sign Up</Text>
               </Text>
             </TouchableOpacity>
           </View>

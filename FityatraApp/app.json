@@ -29,6 +29,14 @@
           "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone",
           "recordAudioAndroid": true
         }
+      ],
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos for profile picture.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take a profile photo."
+        }
       ]
     ],
     "experiments": {

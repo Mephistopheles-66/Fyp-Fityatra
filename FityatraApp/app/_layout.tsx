@@ -1,25 +1,30 @@
 import React from 'react';
 import { Slot } from 'expo-router';
-import { SafeAreaView, StyleSheet, StatusBar } from 'react-native';
-import { Colors } from '@/constants/theme';
+import { StatusBar, LogBox } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppProvider, useTheme } from '../context/ThemeContext';
 
-// Suppress deprecated pointerEvents warning
-console.ignoredYellowBox = ['Warning: props.pointerEvents is deprecated'];
-import { LogBox } from 'react-native';
 LogBox.ignoreLogs(['Warning: props.pointerEvents is deprecated']);
 
-export default function RootLayout() {
+function InnerLayout() {
+  const { isDark, colors } = useTheme();
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
+    <>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.background}
+      />
       <Slot />
-    </SafeAreaView>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-});
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AppProvider>
+        <InnerLayout />
+      </AppProvider>
+    </SafeAreaProvider>
+  );
+}

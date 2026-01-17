@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
-// Use localhost for web, network IP for iOS/Android
-const API_BASE_URL = Platform.OS === 'web' 
-  ? 'http://localhost:8000' 
-  : 'http://100.64.205.219:8000';
+// Use localhost on web, LAN IP on physical device
+const API_BASE_URL = Platform.OS === 'web'
+  ? 'http://localhost:8000'
+  : 'http://192.168.1.86:8000';
 
 class ApiService {
   private static instance: ApiService;
@@ -18,304 +18,268 @@ class ApiService {
     return ApiService.instance;
   }
 
-  async testConnection() {
-    try {
-      console.log('Testing connection to:', `${API_BASE_URL}/health`);
-      const response = await fetch(`${API_BASE_URL}/health`);
-      const data = await response.json();
-      console.log('Connection test result:', data);
-      return data;
-    } catch (error) {
-      console.error('Connection test failed:', error);
-      throw error;
-    }
-  }
+  // ── Token helpers ──────────────────────────────────────────
 
   private async getAuthToken(): Promise<string | null> {
     try {
       return await AsyncStorage.getItem('authToken');
-    } catch (error) {
-      console.error('Error getting auth token:', error);
+    } catch {
       return null;
     }
   }
 
-  private async getAuthHeaders() {
+  private async getAuthHeaders(): Promise<Record<string, string>> {
     const token = await this.getAuthToken();
     return {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
   }
 
-  // Authentication
-  async signup(userData: {username: string, email: string, password: string, role?: string}) {
+  /** Simple fetch wrapper — throws a readable error on non-2xx responses. */
+  private async request<T = any>(
+    path: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const headers = await this.getAuthHeaders();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
+
+    let response: Response;
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/signup`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: userData.username,  // Map username to name for backend
-          email: userData.email,
-          password: userData.password,
-          role: userData.role || 'user'
-        }),
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers: { ...headers, ...(options.headers as Record<string, string> || {}) },
+        signal: controller.signal,
       });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Signup failed');
+    } catch (err: any) {
+      clearTimeout(timeout);
+      if (err.name === 'AbortError') {
+        throw new Error('Request timed out. Check your network connection.');
       }
-
-      return data;
-    } catch (error) {
-      console.error('Signup error:', error);
-      throw error;
+      throw new Error('Network error. Make sure the server is running.');
     }
+    clearTimeout(timeout);
+
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error(`Server error: ${response.status}`);
+    }
+
+    if (!response.ok) {
+      const detail = data?.detail;
+      throw new Error(
+        Array.isArray(detail)
+          ? detail.map((e: any) => e.msg).join(', ')
+          : detail || `Request failed: ${response.status}`
+      );
+    }
+
+    return data as T;
+  }
+
+  // ── Health check ───────────────────────────────────────────
+
+  async testConnection() {
+    return this.request('/health');
+  }
+
+  // ── Authentication ─────────────────────────────────────────
+
+  async signup(userData: { username: string; email: string; password: string; role?: string }) {
+    return this.request('/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: userData.username,
+        email: userData.email,
+        password: userData.password,
+        role: userData.role || 'user',
+      }),
+    });
   }
 
   async login(email: string, password: string) {
+    // Backend expects OAuth2 form-encoded body
+    const formData = new URLSearchParams();
+    formData.append('username', email);
+    formData.append('password', password);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    let response: Response;
     try {
-      console.log('Attempting login to:', `${API_BASE_URL}/auth/token`);
-      console.log('Platform:', Platform.OS);
-      
-      const formData = new URLSearchParams();
-      formData.append('username', email);
-      formData.append('password', password);
-      
-      console.log('Form data:', formData.toString());
-      console.log('Sending login request...');
-      
-      const response = await fetch(`${API_BASE_URL}/auth/token`, {
+      response = await fetch(`${API_BASE_URL}/auth/token`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData.toString(),
+        signal: controller.signal,
       });
-
-      console.log('Response status:', response.status);
-      console.log('Response ok:', response.ok);
-
-      let data;
-      try {
-        data = await response.json();
-        console.log('Response data:', JSON.stringify(data, null, 2));
-      } catch (jsonError) {
-        console.error('JSON parse error:', jsonError);
-        throw new Error(`Server error: ${response.status} ${response.statusText}`);
+    } catch (err: any) {
+      clearTimeout(timeout);
+      if (err.name === 'AbortError') {
+        throw new Error('Cannot reach server. Check your network or update the server IP.');
       }
-      
-      if (!response.ok) {
-        console.error('Login failed with status:', response.status);
-        console.error('Error data:', JSON.stringify(data, null, 2));
-        
-        // Handle different error formats
-        let errorMessage = `Login failed: ${response.status} ${response.statusText}`;
-        
-        if (data.detail) {
-          if (Array.isArray(data.detail)) {
-            // FastAPI validation errors
-            errorMessage = data.detail.map((err: any) => `${err.loc?.join('.')}: ${err.msg}`).join(', ');
-          } else if (typeof data.detail === 'string') {
-            errorMessage = data.detail;
-          }
-        } else if (data.message) {
-          errorMessage = data.message;
-        }
-        
-        throw new Error(errorMessage);
-      }
-
-      // Store token
-      await AsyncStorage.setItem('authToken', data.access_token);
-      console.log('Login successful, token stored');
-      
-      return data;
-    } catch (error) {
-      console.error('Login error:', error);
-      // Ensure error message is a string
-      const errorMessage = error instanceof Error 
-        ? error.message 
-        : `Network error: ${String(error)}`;
-      throw new Error(errorMessage);
+      throw new Error('Network error. Make sure the backend is running.');
     }
+    clearTimeout(timeout);
+
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error(`Server error: ${response.status}`);
+    }
+
+    if (!response.ok) {
+      throw new Error(data?.detail || 'Login failed');
+    }
+
+    // Save JWT token for future requests
+    await AsyncStorage.setItem('authToken', data.access_token);
+    return data;
   }
 
   async logout() {
-    try {
-      await AsyncStorage.removeItem('authToken');
-    } catch (error) {
-      console.error('Logout error:', error);
-    }
+    await AsyncStorage.removeItem('authToken');
   }
+
+  async isAuthenticated(): Promise<boolean> {
+    return !!(await this.getAuthToken());
+  }
+
+  // ── User / Profile ─────────────────────────────────────────
 
   async getCurrentUser() {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers,
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Failed to get user info');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Get current user error:', error);
-      throw error;
-    }
+    return this.request('/auth/me');
   }
 
-  // Attendance
+  async getProfile() {
+    return this.request('/users/profile');
+  }
+
+  async updateProfile(data: {
+    name?: string;
+    age?: number;
+    height?: number;
+    weight?: number;
+    profile_image?: string;
+  }) {
+    return this.request('/users/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ── Attendance ─────────────────────────────────────────────
+
   async checkIn(qrCode: string, gymId: number) {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/attendance/checkin`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          qr_code: qrCode,
-          gym_id: gymId,
-        }),
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Check-in failed');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Check-in error:', error);
-      throw error;
-    }
+    return this.request('/attendance/checkin', {
+      method: 'POST',
+      body: JSON.stringify({ qr_code: qrCode, gym_id: gymId }),
+    });
   }
 
   async getMyAttendanceStatus() {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/attendance/my-status`, {
-        headers,
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Failed to get attendance status');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Get attendance status error:', error);
-      throw error;
-    }
+    return this.request('/attendance/my-status');
   }
 
-  async getAttendanceHistory(limit: number = 30) {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/attendance/history?limit=${limit}`, {
-        headers,
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Failed to get attendance history');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Get attendance history error:', error);
-      throw error;
-    }
+  async getAttendanceHistory(limit = 30) {
+    return this.request(`/attendance/history?limit=${limit}`);
   }
 
-  // Subscriptions
+  // ── Subscriptions ──────────────────────────────────────────
+
   async getMyActiveSubscription() {
     try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/subscriptions/my-active`, {
-        headers,
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        if (response.status === 404) {
-          return null; // No active subscription
-        }
-        throw new Error(data.detail || 'Failed to get active subscription');
+      return await this.request('/subscriptions/my-active');
+    } catch (error: any) {
+      // 404 just means no subscription — not an error
+      if (error.message?.includes('404') || error.message?.includes('No active subscription')) {
+        return null;
       }
-
-      return data;
-    } catch (error) {
-      console.error('Get active subscription error:', error);
       throw error;
     }
   }
 
   async getAllGyms() {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/gyms`, {
-        headers,
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Failed to get gyms');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Get gyms error:', error);
-      throw error;
-    }
+    return this.request('/gyms');
   }
 
-  async createSubscription(subscriptionData: {
+  async createSubscription(data: {
     gym_id: number;
-    subscription_type: string;
+    plan_name: string;
     duration_days: number;
     price: number;
   }) {
-    try {
-      const headers = await this.getAuthHeaders();
-      const response = await fetch(`${API_BASE_URL}/subscriptions/create`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(subscriptionData),
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.detail || 'Failed to create subscription');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('Create subscription error:', error);
-      throw error;
-    }
+    return this.request('/subscriptions/create', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
-  async isAuthenticated(): Promise<boolean> {
-    const token = await this.getAuthToken();
-    return !!token;
+  // ── Workouts ───────────────────────────────────────────────
+
+  async getWorkouts(limit = 50) {
+    return this.request(`/workouts?limit=${limit}`);
+  }
+
+  async createWorkout(data: {
+    exercise_name: string;
+    sets?: number;
+    reps?: number;
+    duration_minutes?: number;
+    calories_burned?: number;
+  }) {
+    return this.request('/workouts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateWorkout(
+    workoutId: number,
+    data: {
+      exercise_name: string;
+      sets?: number;
+      reps?: number;
+      duration_minutes?: number;
+      calories_burned?: number;
+    }
+  ) {
+    return this.request(`/workouts/${workoutId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteWorkout(workoutId: number) {
+    return this.request(`/workouts/${workoutId}`, { method: 'DELETE' });
+  }
+
+  // ── Articles ───────────────────────────────────────────────
+
+  async getArticles(limit = 20) {
+    return this.request(`/articles?limit=${limit}`);
+  }
+
+  async getArticleDetail(articleId: number) {
+    return this.request(`/articles/${articleId}`);
+  }
+
+  async changePassword(data: { current_password: string; new_password: string }) {
+    return this.request('/users/change-password', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ── Leaderboard ────────────────────────────────────────────
+
+  async getLeaderboard(limit = 20) {
+    return this.request(`/leaderboard?limit=${limit}`);
   }
 }
 
