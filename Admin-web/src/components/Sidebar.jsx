@@ -1,12 +1,14 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { 
-  LayoutDashboard, 
-  Users, 
-  CreditCard, 
-  FileText, 
-  Activity, 
+import {
+  LayoutDashboard,
+  Users,
+  CreditCard,
+  FileText,
+  Activity,
   Settings,
+  CalendarCheck,
+  Trophy,
   X
 } from 'lucide-react';
 
@@ -14,7 +16,9 @@ const navigation = [
   { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
   { name: 'Members', path: '/admin/members', icon: Users },
   { name: 'Subscriptions', path: '/admin/subscriptions', icon: CreditCard },
+  { name: 'Attendance', path: '/admin/attendance', icon: CalendarCheck },
   { name: 'Gym Traffic', path: '/admin/traffic', icon: Activity },
+  { name: 'Leaderboard', path: '/admin/leaderboard', icon: Trophy },
   { name: 'Articles', path: '/admin/articles', icon: FileText },
   { name: 'Settings', path: '/admin/settings', icon: Settings },
 ];

@@ -4,7 +4,7 @@ import Signup from "./components/Signup";
 import Login from "./components/Login";
 import Dashboard from "./components/Dashboard";
 import AdminLayout from "./components/AdminLayout";
-import { MembersPage, SubscriptionsPage, GymTrafficPage, ArticlesPage, SettingsPage } from "./pages";
+import { MembersPage, SubscriptionsPage, GymTrafficPage, ArticlesPage, SettingsPage, AttendancePage, LeaderboardPage } from "./pages";
 
 function App() {
   return (
@@ -21,6 +21,8 @@ function App() {
           <Route path="subscriptions" element={<SubscriptionsPage />} />
           <Route path="traffic" element={<GymTrafficPage />} />
           <Route path="articles" element={<ArticlesPage />} />
+          <Route path="attendance" element={<AttendancePage />} />
+          <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
         

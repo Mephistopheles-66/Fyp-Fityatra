@@ -12,7 +12,7 @@ const api = axios.create({
 
 // Add auth token to requests
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
+  const token = localStorage.getItem('adminToken');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -24,7 +24,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('token');
+      localStorage.removeItem('adminToken');
       window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -104,6 +104,11 @@ export const getSubscriptions = async (params = {}) => {
   return response.data;
 };
 
+export const assignSubscription = async (data) => {
+  const response = await api.post('/admin/subscriptions', data);
+  return response.data;
+};
+
 export const getSubscriptionStats = async () => {
   const response = await api.get('/admin/subscriptions/stats');
   return response.data;
@@ -169,6 +174,18 @@ export const publishArticle = async (id) => {
 
 export const getArticleStats = async () => {
   const response = await api.get('/admin/articles/stats');
+  return response.data;
+};
+
+// ============ Leaderboard ============
+export const getAdminLeaderboard = async (limit = 20) => {
+  const response = await api.get('/admin/leaderboard', { params: { limit } });
+  return response.data;
+};
+
+// ============ Attendance Analytics ============
+export const getAttendanceStats = async () => {
+  const response = await api.get('/admin/attendance/stats');
   return response.data;
 };
 

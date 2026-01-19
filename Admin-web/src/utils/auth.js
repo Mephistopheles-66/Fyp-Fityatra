@@ -17,5 +17,6 @@ export const getCurrentUser = () => {
 };
 
 export const logout = () => {
-  localStorage.removeItem('token');
+  localStorage.removeItem('adminToken');
+  localStorage.removeItem('token'); // remove legacy key too
 };

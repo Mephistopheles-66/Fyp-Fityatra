@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from typing import List, Optional
 from pydantic import BaseModel
 
-from app.models.models import User, Gym, Attendance, Subscription
+from app.models.models import User, Gym, Attendance, Subscription, Article
 from app.core.database import SessionLocal
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -110,7 +110,7 @@ def get_dashboard_overview(db: Session = Depends(get_db)):
     # Active members (users with active subscriptions)
     active_members = db.query(func.count(func.distinct(Subscription.user_id))).filter(
         Subscription.is_active == True,
-        Subscription.end_date >= datetime.utcnow()
+        Subscription.end_date >= datetime.now()
     ).scalar() or 0
     
     # Today's check-ins
@@ -133,7 +133,7 @@ def get_dashboard_overview(db: Session = Depends(get_db)):
     for hour in range(5, 23):  # 5 AM to 10 PM
         hour_checkins = db.query(Attendance).filter(
             func.extract('hour', Attendance.check_in) == hour,
-            Attendance.check_in >= datetime.utcnow() - timedelta(days=7)
+            Attendance.check_in >= datetime.now() - timedelta(days=7)
         ).count()
         peak_hours.append({
             "hour": f"{hour:02d}:00",
@@ -174,6 +174,43 @@ def get_dashboard_overview(db: Session = Depends(get_db)):
     }
 
 # ============ Members ============
+@router.post("/members")
+def create_member(member_data: MemberCreate, db: Session = Depends(get_db)):
+    """Admin creates a new member account."""
+    if db.query(User).filter(User.email == member_data.email).first():
+        raise HTTPException(status_code=400, detail="Email already registered")
+    from argon2 import PasswordHasher
+    ph = PasswordHasher()
+    new_user = User(
+        name=member_data.name,
+        email=member_data.email,
+        password=ph.hash(member_data.password),
+        role="user"
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return {"message": "Member created successfully", "id": new_user.id}
+
+
+@router.put("/members/{member_id}")
+def update_member(member_id: int, member_data: MemberUpdate, db: Session = Depends(get_db)):
+    """Admin updates a member's name or email."""
+    user = db.query(User).filter(User.id == member_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if member_data.name is not None:
+        user.name = member_data.name
+    if member_data.email is not None:
+        existing = db.query(User).filter(User.email == member_data.email, User.id != member_id).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Email already in use")
+        user.email = member_data.email
+    db.commit()
+    db.refresh(user)
+    return {"message": "Member updated successfully", "id": user.id, "name": user.name, "email": user.email}
+
+
 @router.get("/members")
 def get_members(
     search: Optional[str] = None,
@@ -199,11 +236,11 @@ def get_members(
         subscription = db.query(Subscription).filter(
             Subscription.user_id == user.id,
             Subscription.is_active == True,
-            Subscription.end_date >= datetime.utcnow()
+            Subscription.end_date >= datetime.now()
         ).first()
         
         # Calculate attendance percentage (last 30 days)
-        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+        thirty_days_ago = datetime.now() - timedelta(days=30)
         attendance_count = db.query(Attendance).filter(
             Attendance.user_id == user.id,
             Attendance.check_in >= thirty_days_ago
@@ -248,7 +285,7 @@ def get_member_stats(db: Session = Depends(get_db)):
     # Active (have active subscription)
     active = db.query(func.count(func.distinct(Subscription.user_id))).filter(
         Subscription.is_active == True,
-        Subscription.end_date >= datetime.utcnow()
+        Subscription.end_date >= datetime.now()
     ).scalar() or 0
     
     # Inactive
@@ -349,7 +386,7 @@ def get_subscriptions(
             "plan": plan_type,
             "date": sub.start_date.date().isoformat(),
             "amount": price,
-            "status": "Active" if getattr(sub, 'is_active', False) and getattr(sub, 'end_date', datetime.min) >= datetime.utcnow() else "Expiring Soon" if getattr(sub, 'is_active', False) and getattr(sub, 'end_date', datetime.min) < datetime.utcnow() + timedelta(days=7) else "Expired"
+            "status": "Active" if getattr(sub, 'is_active', False) and getattr(sub, 'end_date', datetime.min) >= datetime.now() else "Expiring Soon" if getattr(sub, 'is_active', False) and getattr(sub, 'end_date', datetime.min) < datetime.now() + timedelta(days=7) else "Expired"
         })
     
     return result
@@ -358,7 +395,7 @@ def get_subscriptions(
 def get_subscription_stats(db: Session = Depends(get_db)):
     total = db.query(Subscription).filter(
         Subscription.is_active == True,
-        Subscription.end_date >= datetime.utcnow()
+        Subscription.end_date >= datetime.now()
     ).count()
     
     # Calculate monthly revenue
@@ -374,8 +411,8 @@ def get_subscription_stats(db: Session = Depends(get_db)):
     # Expiring soon (within 7 days)
     expiring_soon = db.query(Subscription).filter(
         Subscription.is_active == True,
-        Subscription.end_date >= datetime.utcnow(),
-        Subscription.end_date <= datetime.utcnow() + timedelta(days=7)
+        Subscription.end_date >= datetime.now(),
+        Subscription.end_date <= datetime.now() + timedelta(days=7)
     ).count()
     
     return {
@@ -582,6 +619,135 @@ def get_hourly_traffic(db: Session = Depends(get_db), target_date: Optional[str]
     
     return hourly_data
 
+@router.get("/traffic/current")
+def get_current_traffic(db: Session = Depends(get_db)):
+    """Alias for /traffic — returns current gym occupancy."""
+    today = date.today()
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
+
+    current_count = db.query(Attendance).filter(
+        Attendance.check_in >= today_start,
+        Attendance.check_in <= today_end,
+        Attendance.check_out == None
+    ).count()
+
+    max_capacity = 100
+    occupancy = (current_count / max_capacity) * 100
+
+    if occupancy >= 80:
+        status = "Very Busy"
+    elif occupancy >= 60:
+        status = "Busy"
+    elif occupancy >= 30:
+        status = "Normal"
+    else:
+        status = "Low"
+
+    return {
+        "current_count": current_count,
+        "max_capacity": max_capacity,
+        "occupancy_percentage": round(occupancy, 1),
+        "status": status
+    }
+
+
+@router.get("/leaderboard")
+def get_leaderboard(limit: int = 20, db: Session = Depends(get_db)):
+    """Top members by leaderboard points for admin monitoring."""
+    from app.models.models import Leaderboard
+    entries = db.query(Leaderboard).order_by(
+        Leaderboard.points.desc()
+    ).limit(limit).all()
+
+    result = []
+    for rank, entry in enumerate(entries, start=1):
+        user = db.query(User).filter(User.id == entry.user_id).first()
+        if not user:
+            continue
+        # Count total visits
+        total_visits = db.query(Attendance).filter(
+            Attendance.user_id == entry.user_id
+        ).count()
+        result.append({
+            "rank": rank,
+            "user_id": entry.user_id,
+            "name": user.name,
+            "email": user.email,
+            "points": entry.points,
+            "total_visits": total_visits,
+            "avatar": user.name[:2].upper(),
+            "updated_at": entry.updated_at.isoformat() if entry.updated_at else None
+        })
+
+    return result
+
+
+@router.get("/attendance/stats")
+def get_attendance_stats(db: Session = Depends(get_db)):
+    """Monthly attendance statistics for analytics page."""
+    today = date.today()
+
+    # Last 30 days daily breakdown
+    daily_data = []
+    for i in range(29, -1, -1):
+        day = today - timedelta(days=i)
+        day_start = datetime.combine(day, datetime.min.time())
+        day_end = datetime.combine(day, datetime.max.time())
+
+        count = db.query(Attendance).filter(
+            Attendance.check_in >= day_start,
+            Attendance.check_in <= day_end
+        ).count()
+        unique = db.query(func.count(func.distinct(Attendance.user_id))).filter(
+            Attendance.check_in >= day_start,
+            Attendance.check_in <= day_end
+        ).scalar() or 0
+
+        daily_data.append({
+            "date": day.isoformat(),
+            "day": day.strftime("%d %b"),
+            "total": count,
+            "unique": unique
+        })
+
+    # Summary totals
+    month_start = today.replace(day=1)
+    month_start_dt = datetime.combine(month_start, datetime.min.time())
+
+    monthly_total = db.query(Attendance).filter(
+        Attendance.check_in >= month_start_dt
+    ).count()
+    monthly_unique = db.query(func.count(func.distinct(Attendance.user_id))).filter(
+        Attendance.check_in >= month_start_dt
+    ).scalar() or 0
+
+    # Active members (checked in at least once this month)
+    active_this_month = monthly_unique
+
+    # Total members
+    total_members = db.query(User).filter(User.role == "user").count()
+    inactive_this_month = max(0, total_members - active_this_month)
+
+    # Today
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
+    today_count = db.query(Attendance).filter(
+        Attendance.check_in >= today_start,
+        Attendance.check_in <= today_end
+    ).count()
+
+    return {
+        "daily_data": daily_data,
+        "monthly_total": monthly_total,
+        "monthly_unique": monthly_unique,
+        "today_count": today_count,
+        "active_this_month": active_this_month,
+        "inactive_this_month": inactive_this_month,
+        "total_members": total_members
+    }
+
+
 @router.get("/attendance/recent")
 def get_recent_attendance(limit: int = 10, db: Session = Depends(get_db)):
     attendances = db.query(Attendance).order_by(
@@ -605,8 +771,24 @@ def get_recent_attendance(limit: int = 10, db: Session = Depends(get_db)):
     
     return result
 
-# ============ Articles ============
-# Note: Would need an Article model - for now return mock data
+# ============ Articles (real database CRUD) ============
+
+def _article_to_dict(article: Article) -> dict:
+    """Convert Article ORM object to a response dict."""
+    return {
+        "id": article.id,
+        "title": article.title,
+        "excerpt": article.excerpt or "",
+        "content": article.content or "",
+        "author": article.author,
+        "category": article.category,
+        "status": article.status,
+        "published_at": article.published_at.strftime("%Y-%m-%d") if article.published_at else None,
+        "views": article.views or 0,
+        "image": False  # Placeholder — real images would use a file upload endpoint
+    }
+
+
 @router.get("/articles")
 def get_articles(
     search: Optional[str] = None,
@@ -616,92 +798,148 @@ def get_articles(
     limit: int = 50,
     db: Session = Depends(get_db)
 ):
-    # Mock articles - would come from Articles table
-    articles = [
-        {
-            "id": 1,
-            "title": "10 Best Exercises for Building Core Strength",
-            "excerpt": "A comprehensive guide to strengthening your core muscles with these proven exercises...",
-            "content": "",
-            "author": "Admin",
-            "category": "Fitness Tips",
-            "status": "Published",
-            "published_at": "2024-05-18",
-            "views": 1234,
-            "image": True
-        },
-        {
-            "id": 2,
-            "title": "Nutrition Guide: Pre and Post Workout Meals",
-            "excerpt": "What you eat before and after your workout can significantly impact your results...",
-            "content": "",
-            "author": "Admin",
-            "category": "Nutrition",
-            "status": "Published",
-            "published_at": "2024-05-15",
-            "views": 892,
-            "image": True
-        },
-        {
-            "id": 3,
-            "title": "Benefits of Morning vs Evening Workouts",
-            "excerpt": "Discover the pros and cons of working out at different times of the day...",
-            "content": "",
-            "author": "Admin",
-            "category": "Fitness Tips",
-            "status": "Draft",
-            "published_at": None,
-            "views": 0,
-            "image": False
-        },
-        {
-            "id": 4,
-            "title": "How to Stay Motivated on Your Fitness Journey",
-            "excerpt": "Tips and strategies to keep you motivated and consistent with your fitness goals...",
-            "content": "",
-            "author": "Admin",
-            "category": "Motivation",
-            "status": "Published",
-            "published_at": "2024-05-10",
-            "views": 2156,
-            "image": True
-        },
-        {
-            "id": 5,
-            "title": "Understanding Protein Requirements for Muscle Growth",
-            "excerpt": "Learn how much protein you really need and the best sources for muscle building...",
-            "content": "",
-            "author": "Admin",
-            "category": "Nutrition",
-            "status": "Draft",
-            "published_at": None,
-            "views": 0,
-            "image": True
-        },
-    ]
-    
-    # Apply filters
+    query = db.query(Article)
+
     if search:
-        articles = [a for a in articles if search.lower() in a["title"].lower()]
+        query = query.filter(Article.title.ilike(f"%{search}%"))
     if category and category != "All":
-        articles = [a for a in articles if a["category"] == category]
+        query = query.filter(Article.category == category)
     if status and status != "all":
-        articles = [a for a in articles if a["status"].lower() == status.lower()]
-    
+        query = query.filter(Article.status.ilike(status))
+
+    total = query.count()
+    articles = query.order_by(Article.created_at.desc()).offset(skip).limit(limit).all()
+
     return {
-        "articles": articles[skip:skip+limit],
-        "total": len(articles)
+        "articles": [_article_to_dict(a) for a in articles],
+        "total": total
     }
+
 
 @router.get("/articles/stats")
 def get_article_stats(db: Session = Depends(get_db)):
-    # Mock stats
+    total = db.query(Article).count()
+    published = db.query(Article).filter(Article.status == "Published").count()
+    drafts = db.query(Article).filter(Article.status == "Draft").count()
+    total_views = db.query(func.sum(Article.views)).scalar() or 0
+
     return {
-        "total": 5,
-        "published": 3,
-        "drafts": 2,
-        "total_views": 4282
+        "total": total,
+        "published": published,
+        "drafts": drafts,
+        "total_views": total_views
     }
+
+
+@router.get("/articles/{article_id}")
+def get_article(article_id: int, db: Session = Depends(get_db)):
+    article = db.query(Article).filter(Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return _article_to_dict(article)
+
+
+@router.post("/articles")
+def create_article(article_data: ArticleCreate, db: Session = Depends(get_db)):
+    article = Article(
+        title=article_data.title,
+        excerpt=article_data.excerpt,
+        content=article_data.content,
+        category=article_data.category,
+        author="Admin",
+        status="Draft"
+    )
+    db.add(article)
+    db.commit()
+    db.refresh(article)
+    return _article_to_dict(article)
+
+
+@router.put("/articles/{article_id}")
+def update_article(article_id: int, article_data: ArticleUpdate, db: Session = Depends(get_db)):
+    article = db.query(Article).filter(Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    if article_data.title is not None:
+        article.title = article_data.title
+    if article_data.excerpt is not None:
+        article.excerpt = article_data.excerpt
+    if article_data.content is not None:
+        article.content = article_data.content
+    if article_data.category is not None:
+        article.category = article_data.category
+    if article_data.status is not None:
+        article.status = article_data.status
+        # Set published_at when article is first published
+        if article_data.status == "Published" and article.published_at is None:
+            article.published_at = datetime.now()
+
+    db.commit()
+    db.refresh(article)
+    return _article_to_dict(article)
+
+
+@router.patch("/articles/{article_id}/publish")
+def publish_article(article_id: int, db: Session = Depends(get_db)):
+    article = db.query(Article).filter(Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    article.status = "Published"
+    if article.published_at is None:
+        article.published_at = datetime.now()
+
+    db.commit()
+    return {"message": "Article published successfully"}
+
+
+@router.delete("/articles/{article_id}")
+def delete_article(article_id: int, db: Session = Depends(get_db)):
+    article = db.query(Article).filter(Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    db.delete(article)
+    db.commit()
+    return {"message": "Article deleted successfully"}
+
+@router.post("/subscriptions")
+def assign_subscription(body: dict, db: Session = Depends(get_db)):
+    """Admin assigns a subscription plan to a member."""
+    user_id = body.get("user_id")
+    plan_name = body.get("plan_name")
+    duration_days_map = {"Basic": 30, "Premium": 30, "Quarterly": 90, "Yearly": 365}
+    days = duration_days_map.get(plan_name, 30)
+
+    user = db.query(User).filter(User.id == user_id, User.role == "user").first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    gym = db.query(Gym).first()
+    if not gym:
+        raise HTTPException(status_code=400, detail="No gym configured")
+
+    # Deactivate existing active subscriptions
+    db.query(Subscription).filter(
+        Subscription.user_id == user_id,
+        Subscription.is_active == True
+    ).update({"is_active": False})
+
+    now = datetime.now()
+    sub = Subscription(
+        user_id=user_id,
+        gym_id=gym.id,
+        plan_name=plan_name,
+        start_date=now,
+        end_date=now + timedelta(days=days),
+        is_active=True
+    )
+    db.add(sub)
+    db.commit()
+    db.refresh(sub)
+    return {"message": f"{plan_name} plan assigned to {user.name}", "subscription_id": sub.id}
+
 
 # ============ Settings ============
 @router.get("/settings")
