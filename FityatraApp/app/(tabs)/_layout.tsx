@@ -1,18 +1,21 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function TabLayout() {
+  const { colors } = useTheme();
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textLight,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textLight,
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: Colors.background,
+          backgroundColor: colors.tabBarBg,
           borderTopWidth: 1,
-          borderTopColor: Colors.border,
+          borderTopColor: colors.tabBarBorder,
           paddingBottom: Spacing.sm,
           paddingTop: Spacing.sm,
           height: 84,
@@ -29,11 +32,7 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons 
-              name={focused ? 'home' : 'home-outline'} 
-              color={color} 
-              size={24} 
-            />
+            <Ionicons name={focused ? 'home' : 'home-outline'} color={color} size={24} />
           ),
         }}
       />
@@ -42,11 +41,7 @@ export default function TabLayout() {
         options={{
           title: 'Workout Plans',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons 
-              name={focused ? 'barbell' : 'barbell-outline'} 
-              color={color} 
-              size={24} 
-            />
+            <Ionicons name={focused ? 'barbell' : 'barbell-outline'} color={color} size={24} />
           ),
         }}
       />
@@ -55,11 +50,7 @@ export default function TabLayout() {
         options={{
           title: 'Check In',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons 
-              name={focused ? 'qr-code' : 'qr-code-outline'} 
-              color={color} 
-              size={24} 
-            />
+            <Ionicons name={focused ? 'qr-code' : 'qr-code-outline'} color={color} size={24} />
           ),
         }}
       />
@@ -68,11 +59,7 @@ export default function TabLayout() {
         options={{
           title: 'Articles',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons 
-              name={focused ? 'library' : 'library-outline'} 
-              color={color} 
-              size={24} 
-            />
+            <Ionicons name={focused ? 'library' : 'library-outline'} color={color} size={24} />
           ),
         }}
       />
@@ -81,32 +68,13 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons 
-              name={focused ? 'person' : 'person-outline'} 
-              color={color} 
-              size={24} 
-            />
+            <Ionicons name={focused ? 'person' : 'person-outline'} color={color} size={24} />
           ),
         }}
       />
-      <Tabs.Screen
-        name="leaderboard"
-        options={{
-          href: null, // Hide from tab bar
-        }}
-      />
-      <Tabs.Screen
-        name="subscriptions"
-        options={{
-          href: null, // Hide from tab bar
-        }}
-      />
-      <Tabs.Screen
-        name="workouts/workout-plan-list"
-        options={{
-          href: null, // Hide from tab bar
-        }}
-      />
+      <Tabs.Screen name="leaderboard"   options={{ href: null }} />
+      <Tabs.Screen name="subscriptions" options={{ href: null }} />
+      <Tabs.Screen name="workouts/workout-plan-list" options={{ href: null }} />
     </Tabs>
   );
 }
