@@ -1,122 +1,210 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
-  SafeAreaView,
   ActivityIndicator,
-  TouchableOpacity,
+  RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Spacing, BorderRadius, Shadows } from '@/constants/theme';
+import { Typography, Spacing, BorderRadius, Shadows } from '@/constants/theme';
+import { useTheme, ThemeColors } from '../../context/ThemeContext';
 import ApiService from '../../src/services/apiService';
 
+// Shape returned by GET /leaderboard
 interface LeaderboardEntry {
-  id: number;
+  rank: number;
+  user_id: number;
   name: string;
-  email: string;
+  points: number;
   total_visits: number;
   current_streak: number;
-  rank: number;
 }
 
+const makeStyles = (C: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: C.background },
+  scrollView: { flex: 1 },
+  centeredContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 100 },
+  loadingText: { ...Typography.body, color: C.textSecondary, marginTop: Spacing.md },
+
+  // Header
+  header: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.lg,
+  },
+  headerTitle: { ...Typography.h1, color: C.textPrimary, marginBottom: Spacing.xs },
+  headerSubtitle: { ...Typography.body, color: C.textSecondary },
+
+  // Empty
+  emptyContainer: { alignItems: 'center', paddingVertical: Spacing.xl * 3 },
+  emptyText: { ...Typography.h3, color: C.textPrimary, marginTop: Spacing.lg },
+  emptySubText: { ...Typography.body, color: C.textSecondary, marginTop: Spacing.sm },
+
+  // Podium
+  podiumWrapper: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+    paddingHorizontal: Spacing.xl,
+    marginBottom: Spacing.xl,
+    height: 180,
+  },
+  podiumItem: {
+    alignItems: 'center',
+    marginHorizontal: Spacing.md,
+    width: 80,
+    marginTop: Spacing.xl,
+  },
+  podiumCentre: { marginTop: 0 },
+  podiumMedal: {
+    width: 28, height: 28, borderRadius: 14,
+    justifyContent: 'center', alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  podiumAvatar: {
+    width: 50, height: 50, borderRadius: 25,
+    backgroundColor: C.primary,
+    justifyContent: 'center', alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  podiumAvatarLarge: { width: 60, height: 60, borderRadius: 30 },
+  podiumName: { ...Typography.label, color: C.textPrimary, textAlign: 'center' },
+  podiumPoints: { ...Typography.bodySmall, color: C.textSecondary, fontWeight: 'bold', textAlign: 'center' },
+
+  avatarText: { color: 'white', fontWeight: 'bold', fontSize: 16 },
+  avatarTextLarge: { fontSize: 20 },
+
+  // List
+  listSection: { paddingHorizontal: Spacing.xl, paddingBottom: Spacing.xl },
+  sectionTitle: { ...Typography.h3, color: C.textPrimary, marginBottom: Spacing.lg },
+
+  listItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: C.surface,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    ...Shadows.sm,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  listItemMe: {
+    backgroundColor: C.primaryLight,
+    borderColor: C.primary,
+    borderWidth: 2,
+  },
+
+  rankBox: { width: 40, alignItems: 'center' },
+  rankText: { ...Typography.h4, color: C.textSecondary, fontWeight: 'bold' },
+  rankTextMe: { color: C.primary },
+
+  itemAvatar: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: C.textSecondary,
+    justifyContent: 'center', alignItems: 'center',
+    marginLeft: Spacing.md, marginRight: Spacing.md,
+  },
+
+  itemDetails: { flex: 1 },
+  itemName: { ...Typography.label, color: C.textPrimary, marginBottom: 2 },
+  itemNameMe: { color: C.primary },
+  itemStreak: { ...Typography.bodySmall, color: C.textSecondary },
+
+  pointsBox: { alignItems: 'flex-end' },
+  pointsText: { ...Typography.h4, color: C.textPrimary, fontWeight: 'bold' },
+  pointsLabel: { ...Typography.caption, color: C.textSecondary },
+});
+
 export default function LeaderboardScreen() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedPeriod, setSelectedPeriod] = useState<'weekly' | 'monthly' | 'alltime'>('alltime');
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    fetchLeaderboard();
-  }, [selectedPeriod]);
+  const podiumConfig = [
+    { bg: '#C0C0C0', icon: 'medal', label: '2nd' },
+    { bg: colors.primary, icon: 'trophy', label: '1st' },
+    { bg: '#CD7F32', icon: 'medal', label: '3rd' },
+  ];
 
-  const fetchLeaderboard = async () => {
+  const fetchData = async (isRefresh = false) => {
     try {
-      setLoading(true);
-      
-      const user = await ApiService.getCurrentUser();
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+
+      const [user, data] = await Promise.all([
+        ApiService.getCurrentUser(),
+        ApiService.getLeaderboard(20) as Promise<LeaderboardEntry[]>,
+      ]);
+
       setCurrentUser(user);
-      
-      // Sample leaderboard data - in real app would call API
-      const sampleData: LeaderboardEntry[] = [
-        { id: 1, name: 'Alex Johnson', email: 'alex@example.com', total_visits: 45, current_streak: 12, rank: 1 },
-        { id: 2, name: 'Sarah Chen', email: 'sarah@example.com', total_visits: 42, current_streak: 8, rank: 2 },
-        { id: 3, name: 'Mike Rodriguez', email: 'mike@example.com', total_visits: 38, current_streak: 15, rank: 3 },
-        { id: 4, name: user.name, email: user.email, total_visits: 35, current_streak: 5, rank: 4 },
-        { id: 5, name: 'Emily Davis', email: 'emily@example.com', total_visits: 32, current_streak: 7, rank: 5 },
-        { id: 6, name: 'Chris Wilson', email: 'chris@example.com', total_visits: 28, current_streak: 3, rank: 6 },
-      ];
-      
-      setLeaderboard(sampleData);
+      setLeaderboard(data);
     } catch (error) {
       console.error('Failed to fetch leaderboard:', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
-  const renderPodiumPosition = (entry: LeaderboardEntry, position: number) => {
-    const podiumColors = {
-      1: { bg: Colors.primary, icon: 'trophy' },
-      2: { bg: '#C0C0C0', icon: 'medal' },
-      3: { bg: '#CD7F32', icon: 'medal' },
-    };
+  useEffect(() => {
+    fetchData();
+  }, []);
 
-    const podiumColor = podiumColors[position as keyof typeof podiumColors];
+  const onRefresh = () => fetchData(true);
+
+  const renderPodiumCard = (entry: LeaderboardEntry, configIndex: number) => {
+    const { bg, icon } = podiumConfig[configIndex];
+    const isCentre = configIndex === 1;
 
     return (
-      <View style={[styles.podiumPosition, position === 2 && styles.secondPlace]}>
-        <View style={[styles.podiumIcon, { backgroundColor: podiumColor.bg }]}>
-          <Ionicons name={podiumColor.icon as any} size={20} color="white" />
+      <View key={entry.user_id} style={[styles.podiumItem, isCentre && styles.podiumCentre]}>
+        <View style={[styles.podiumMedal, { backgroundColor: bg }]}>
+          <Ionicons name={icon as any} size={18} color="white" />
         </View>
-        <View style={styles.podiumAvatar}>
-          <Text style={styles.avatarText}>{entry.name.charAt(0)}</Text>
+        <View style={[styles.podiumAvatar, isCentre && styles.podiumAvatarLarge, { backgroundColor: bg }]}>
+          <Text style={[styles.avatarText, isCentre && styles.avatarTextLarge]}>
+            {entry.name.charAt(0).toUpperCase()}
+          </Text>
         </View>
-        <Text style={styles.podiumName} numberOfLines={1}>
-          {entry.name.split(' ')[0]}
-        </Text>
-        <Text style={styles.podiumScore}>{entry.total_visits}</Text>
+        <Text style={styles.podiumName} numberOfLines={1}>{entry.name.split(' ')[0]}</Text>
+        <Text style={styles.podiumPoints}>{entry.points} pts</Text>
       </View>
     );
   };
 
-  const renderLeaderboardItem = (entry: LeaderboardEntry) => {
-    const isCurrentUser = currentUser && entry.email === currentUser.email;
-    
+  const renderListItem = (entry: LeaderboardEntry) => {
+    const isMe = currentUser && entry.user_id === currentUser.id;
+
     return (
-      <View 
-        key={entry.id} 
-        style={[
-          styles.leaderboardItem,
-          isCurrentUser && styles.currentUserItem
-        ]}
-      >
-        <View style={styles.rankContainer}>
-          <Text style={[styles.rankNumber, isCurrentUser && styles.currentUserText]}>
-            #{entry.rank}
-          </Text>
+      <View key={entry.user_id} style={[styles.listItem, isMe && styles.listItemMe]}>
+        {/* Rank */}
+        <View style={styles.rankBox}>
+          <Text style={[styles.rankText, isMe && styles.rankTextMe]}>#{entry.rank}</Text>
         </View>
-        
-        <View style={styles.userInfo}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{entry.name.charAt(0)}</Text>
-          </View>
-          <View style={styles.userDetails}>
-            <Text style={[styles.userName, isCurrentUser && styles.currentUserText]}>
-              {entry.name} {isCurrentUser && '(You)'}
-            </Text>
-            <Text style={styles.userStats}>
-              {entry.current_streak} day streak
-            </Text>
-          </View>
+
+        {/* Avatar + name */}
+        <View style={[styles.itemAvatar, isMe && { backgroundColor: colors.primary }]}>
+          <Text style={styles.avatarText}>{entry.name.charAt(0).toUpperCase()}</Text>
         </View>
-        
-        <View style={styles.scoreContainer}>
-          <Text style={[styles.scoreText, isCurrentUser && styles.currentUserText]}>
-            {entry.total_visits}
+        <View style={styles.itemDetails}>
+          <Text style={[styles.itemName, isMe && styles.itemNameMe]}>
+            {entry.name}{isMe ? ' (You)' : ''}
           </Text>
-          <Text style={styles.scoreLabel}>visits</Text>
+          <Text style={styles.itemStreak}>{entry.current_streak} day streak · {entry.total_visits} visits</Text>
+        </View>
+
+        {/* Points */}
+        <View style={styles.pointsBox}>
+          <Text style={[styles.pointsText, isMe && styles.itemNameMe]}>{entry.points}</Text>
+          <Text style={styles.pointsLabel}>pts</Text>
         </View>
       </View>
     );
@@ -125,211 +213,69 @@ export default function LeaderboardScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+        <View style={styles.centeredContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Loading leaderboard...</Text>
         </View>
       </SafeAreaView>
     );
   }
 
-  const topThree = leaderboard.slice(0, 3);
-  const remaining = leaderboard.slice(3);
+  // Split into podium (top 3) and rest
+  const top3 = leaderboard.slice(0, 3);
+  const rest = leaderboard.slice(3);
+  // Podium order: 2nd, 1st, 3rd (visually)
+  const podiumOrder = top3.length === 3
+    ? [top3[1], top3[0], top3[2]]
+    : [];
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Leaderboard</Text>
-          <Text style={styles.headerSubtitle}>See how you rank among members</Text>
+          <Text style={styles.headerSubtitle}>Top members ranked by check-in points</Text>
         </View>
 
-        {/* Top 3 Podium */}
-        {topThree.length >= 3 && (
-          <View style={styles.podiumContainer}>
-            <View style={styles.podium}>
-              {renderPodiumPosition(topThree[1], 2)}
-              {renderPodiumPosition(topThree[0], 1)}
-              {renderPodiumPosition(topThree[2], 3)}
-            </View>
+        {/* Empty state */}
+        {leaderboard.length === 0 && (
+          <View style={styles.emptyContainer}>
+            <Ionicons name="trophy-outline" size={48} color={colors.textSecondary} />
+            <Text style={styles.emptyText}>No rankings yet.</Text>
+            <Text style={styles.emptySubText}>Start checking in to earn points!</Text>
           </View>
         )}
 
-        {/* Rest of Leaderboard */}
-        <View style={styles.leaderboardContainer}>
-          <Text style={styles.sectionTitle}>All Rankings</Text>
-          {remaining.map((entry) => renderLeaderboardItem(entry))}
-        </View>
+        {/* Podium (top 3) */}
+        {podiumOrder.length === 3 && (
+          <View style={styles.podiumWrapper}>
+            {podiumOrder.map((entry, idx) => renderPodiumCard(entry, idx))}
+          </View>
+        )}
+
+        {/* Rest of the list */}
+        {rest.length > 0 && (
+          <View style={styles.listSection}>
+            <Text style={styles.sectionTitle}>All Rankings</Text>
+            {rest.map(renderListItem)}
+          </View>
+        )}
+
+        {/* Show top 3 in list form if podium is missing */}
+        {podiumOrder.length < 3 && top3.length > 0 && (
+          <View style={styles.listSection}>
+            <Text style={styles.sectionTitle}>Rankings</Text>
+            {leaderboard.map(renderListItem)}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    ...Typography.body,
-    color: Colors.textSecondary,
-    marginTop: Spacing.md,
-  },
-  
-  // Header
-  header: {
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.lg,
-  },
-  headerTitle: {
-    ...Typography.h1,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  headerSubtitle: {
-    ...Typography.body,
-    color: Colors.textSecondary,
-  },
-  
-  // Podium
-  podiumContainer: {
-    paddingHorizontal: Spacing.xl,
-    marginBottom: Spacing.xl,
-  },
-  podium: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-    height: 160,
-  },
-  podiumPosition: {
-    alignItems: 'center',
-    marginHorizontal: Spacing.md,
-    width: 70,
-  },
-  secondPlace: {
-    marginTop: Spacing.lg,
-  },
-  podiumIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  podiumAvatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  podiumName: {
-    ...Typography.label,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-    textAlign: 'center',
-  },
-  podiumScore: {
-    ...Typography.bodySmall,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    fontWeight: 'bold',
-  },
-  
-  // Leaderboard List
-  leaderboardContainer: {
-    paddingHorizontal: Spacing.xl,
-    paddingBottom: Spacing.xl,
-  },
-  sectionTitle: {
-    ...Typography.h3,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.lg,
-  },
-  leaderboardItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
-    ...Shadows.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  currentUserItem: {
-    backgroundColor: Colors.primaryLight,
-    borderColor: Colors.primary,
-    borderWidth: 2,
-  },
-  rankContainer: {
-    width: 40,
-    alignItems: 'center',
-  },
-  rankNumber: {
-    ...Typography.h4,
-    color: Colors.textSecondary,
-    fontWeight: 'bold',
-  },
-  userInfo: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: Spacing.md,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: Spacing.md,
-  },
-  avatarText: {
-    color: 'white',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  userDetails: {
-    flex: 1,
-  },
-  userName: {
-    ...Typography.label,
-    color: Colors.textPrimary,
-    marginBottom: 2,
-  },
-  userStats: {
-    ...Typography.bodySmall,
-    color: Colors.textSecondary,
-  },
-  scoreContainer: {
-    alignItems: 'flex-end',
-  },
-  scoreText: {
-    ...Typography.h4,
-    color: Colors.textPrimary,
-    fontWeight: 'bold',
-  },
-  scoreLabel: {
-    ...Typography.caption,
-    color: Colors.textSecondary,
-  },
-  currentUserText: {
-    color: Colors.primary,
-  },
-});
