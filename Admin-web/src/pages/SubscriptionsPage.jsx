@@ -1,18 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Check, 
-  Star, 
-  Users, 
-  Plus, 
-  Edit, 
-  Trash2,
+import {
+  Check,
+  Star,
+  Users,
+  Plus,
+  Edit,
   TrendingUp,
   Calendar,
   DollarSign,
   MoreHorizontal,
-  RefreshCw
+  RefreshCw,
+  X,
+  Search
 } from 'lucide-react';
-import { getSubscriptionPlans, getSubscriptions, getSubscriptionStats } from '../api/adminApi';
+import { getSubscriptionPlans, getSubscriptions, getSubscriptionStats, assignSubscription, getMembers } from '../api/adminApi';
 
 const fallbackPlans = [
   {
@@ -100,6 +101,16 @@ const SubscriptionsPage = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('plans');
 
+  // Assign subscription modal
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assignPlan, setAssignPlan] = useState(null); // plan selected for assignment
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberResults, setMemberResults] = useState([]);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [assignLoading, setAssignLoading] = useState(false);
+  const [assignError, setAssignError] = useState('');
+  const [assignSuccess, setAssignSuccess] = useState('');
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -124,6 +135,41 @@ const SubscriptionsPage = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const openAssignModal = (plan) => {
+    setAssignPlan(plan);
+    setMemberSearch('');
+    setMemberResults([]);
+    setSelectedMember(null);
+    setAssignError('');
+    setAssignSuccess('');
+    setShowAssignModal(true);
+  };
+
+  const searchMembers = async (query) => {
+    setMemberSearch(query);
+    if (query.length < 2) { setMemberResults([]); return; }
+    try {
+      const data = await getMembers({ search: query, limit: 8 });
+      setMemberResults(data?.members ?? []);
+    } catch { setMemberResults([]); }
+  };
+
+  const handleAssign = async () => {
+    if (!selectedMember) { setAssignError('Please select a member.'); return; }
+    setAssignLoading(true);
+    setAssignError('');
+    setAssignSuccess('');
+    try {
+      const res = await assignSubscription({ user_id: selectedMember.id, plan_name: assignPlan.name });
+      setAssignSuccess(res.message || 'Subscription assigned!');
+      setTimeout(() => { setShowAssignModal(false); fetchData(); }, 1500);
+    } catch (err) {
+      setAssignError(err.response?.data?.detail || 'Failed to assign subscription.');
+    } finally {
+      setAssignLoading(false);
+    }
+  };
 
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('en-NP', {
@@ -192,9 +238,12 @@ const SubscriptionsPage = () => {
             <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
-          <button className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-xl font-medium text-sm hover:bg-primary-700 transition-colors shadow-sm">
+          <button
+            onClick={() => openAssignModal(plans[1] || { name: 'Premium' })}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-xl font-medium text-sm hover:bg-primary-700 transition-colors shadow-sm"
+          >
             <Plus size={18} />
-            Create Plan
+            Assign Plan
           </button>
         </div>
       </div>
@@ -321,12 +370,12 @@ const SubscriptionsPage = () => {
                   </div>
 
                   <div className="flex gap-2">
-                    <button className={`flex-1 py-2.5 rounded-xl text-white text-sm font-medium transition-colors ${getPlanColorClass(plan.color, 'button')}`}>
-                      <Edit size={14} className="inline-block mr-1" />
-                      Edit
-                    </button>
-                    <button className="p-2.5 rounded-xl border border-secondary-200 text-secondary-500 hover:bg-secondary-50 transition-colors">
-                      <MoreHorizontal size={18} />
+                    <button
+                      onClick={() => openAssignModal(plan)}
+                      className={`flex-1 py-2.5 rounded-xl text-white text-sm font-medium transition-colors ${getPlanColorClass(plan.color, 'button')}`}
+                    >
+                      <Plus size={14} className="inline-block mr-1" />
+                      Assign
                     </button>
                   </div>
                 </div>
@@ -388,6 +437,91 @@ const SubscriptionsPage = () => {
           </div>
         )}
       </div>
+
+      {/* ---- Assign Subscription Modal ---- */}
+      {showAssignModal && assignPlan && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md">
+            <div className="flex items-center justify-between p-6 border-b border-secondary-200">
+              <div>
+                <h2 className="text-lg font-semibold text-secondary-900">Assign {assignPlan.name} Plan</h2>
+                <p className="text-sm text-secondary-500 mt-0.5">Rs {assignPlan.price?.toLocaleString()} / {assignPlan.duration}</p>
+              </div>
+              <button onClick={() => setShowAssignModal(false)} className="p-2 rounded-lg hover:bg-secondary-100 transition-colors">
+                <X size={20} className="text-secondary-500" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              {/* Member Search */}
+              <div>
+                <label className="block text-sm font-medium text-secondary-700 mb-1">Search Member</label>
+                <div className="relative">
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary-400" />
+                  <input
+                    type="text"
+                    value={memberSearch}
+                    onChange={e => searchMembers(e.target.value)}
+                    placeholder="Type name or email..."
+                    className="w-full pl-9 pr-4 py-2.5 border border-secondary-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                </div>
+                {memberResults.length > 0 && !selectedMember && (
+                  <div className="mt-1 border border-secondary-200 rounded-lg overflow-hidden shadow-md">
+                    {memberResults.map(m => (
+                      <button
+                        key={m.id}
+                        onClick={() => { setSelectedMember(m); setMemberSearch(m.name); setMemberResults([]); }}
+                        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-secondary-50 text-left border-b border-secondary-100 last:border-b-0"
+                      >
+                        <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center text-primary-600 font-bold text-xs flex-shrink-0">
+                          {m.avatar || m.name?.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-secondary-900">{m.name}</p>
+                          <p className="text-xs text-secondary-500">{m.email}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {selectedMember && (
+                <div className="flex items-center gap-3 p-3 bg-primary-50 rounded-lg border border-primary-200">
+                  <div className="w-8 h-8 bg-primary-600 rounded-full flex items-center justify-center text-white font-bold text-xs flex-shrink-0">
+                    {selectedMember.avatar || selectedMember.name?.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-secondary-900">{selectedMember.name}</p>
+                    <p className="text-xs text-secondary-500">{selectedMember.email}</p>
+                  </div>
+                  <button onClick={() => { setSelectedMember(null); setMemberSearch(''); }} className="text-secondary-400 hover:text-secondary-600">
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
+              {assignError && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{assignError}</p>}
+              {assignSuccess && <p className="text-sm text-green-700 bg-green-50 px-3 py-2 rounded-lg">{assignSuccess}</p>}
+            </div>
+            <div className="flex gap-3 px-6 pb-6">
+              <button
+                onClick={() => setShowAssignModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-secondary-200 text-secondary-700 font-medium text-sm hover:bg-secondary-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAssign}
+                disabled={assignLoading || !selectedMember}
+                className="flex-1 py-2.5 rounded-xl bg-primary-600 text-white font-medium text-sm hover:bg-primary-700 disabled:opacity-50"
+              >
+                {assignLoading ? 'Assigning...' : `Assign ${assignPlan.name}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
