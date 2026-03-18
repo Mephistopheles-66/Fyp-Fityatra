@@ -1,21 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { 
+import {
   Save,
   User,
   Building,
   Bell,
   Shield,
   CreditCard,
-  Palette,
   Mail,
   Globe,
   Clock,
   MapPin,
   Phone,
   Camera,
-  RefreshCw
+  RefreshCw,
+  QrCode,
+  Download
 } from 'lucide-react';
-import { getSettings, updateSettings } from '../api/adminApi';
+import { getSettings, updateSettings, changePassword, getGymQRCode } from '../api/adminApi';
 
 const defaultSettings = {
   profile: {
@@ -60,6 +61,16 @@ const SettingsPage = () => {
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(defaultSettings);
 
+  // Change password state
+  const [pwForm, setPwForm] = useState({ current: '', newPw: '', confirm: '' });
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+  const [pwLoading, setPwLoading] = useState(false);
+
+  // QR code state
+  const [gymQR, setGymQR] = useState(null);
+  const [qrLoading, setQrLoading] = useState(false);
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -75,9 +86,25 @@ const SettingsPage = () => {
     }
   };
 
+  const fetchGymQR = async () => {
+    try {
+      setQrLoading(true);
+      const data = await getGymQRCode(1);
+      setGymQR(data);
+    } catch (err) {
+      console.error('Failed to fetch QR code:', err);
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'gym') fetchGymQR();
+  }, [activeTab]);
 
   const handleSave = async () => {
     try {
@@ -105,6 +132,33 @@ const SettingsPage = () => {
       ...prev,
       gym: { ...prev.gym, [field]: value }
     }));
+  };
+
+  const handleChangePassword = async () => {
+    setPwError('');
+    setPwSuccess('');
+    if (!pwForm.current || !pwForm.newPw || !pwForm.confirm) {
+      setPwError('All fields are required.');
+      return;
+    }
+    if (pwForm.newPw !== pwForm.confirm) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+    if (pwForm.newPw.length < 6) {
+      setPwError('New password must be at least 6 characters.');
+      return;
+    }
+    setPwLoading(true);
+    try {
+      await changePassword({ current_password: pwForm.current, new_password: pwForm.newPw });
+      setPwSuccess('Password updated successfully!');
+      setPwForm({ current: '', newPw: '', confirm: '' });
+    } catch (err) {
+      setPwError(err.response?.data?.detail || 'Failed to change password.');
+    } finally {
+      setPwLoading(false);
+    }
   };
 
   const updateNotificationField = (field, value) => {
@@ -333,6 +387,86 @@ const SettingsPage = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* QR Code Section */}
+                <div className="mt-8 pt-6 border-t border-secondary-200">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h3 className="font-semibold text-secondary-900 flex items-center gap-2">
+                        <QrCode size={18} className="text-primary-600" />
+                        Gym Check-in QR Code
+                      </h3>
+                      <p className="text-sm text-secondary-500 mt-1">Members scan this QR code to mark attendance, earn points and track streaks</p>
+                    </div>
+                    <button
+                      onClick={fetchGymQR}
+                      disabled={qrLoading}
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-secondary-100 text-secondary-700 rounded-xl text-sm font-medium hover:bg-secondary-200 transition-colors disabled:opacity-50"
+                    >
+                      <RefreshCw size={15} className={qrLoading ? 'animate-spin' : ''} />
+                      Refresh
+                    </button>
+                  </div>
+
+                  {qrLoading ? (
+                    <div className="flex items-center justify-center h-64 bg-secondary-50 rounded-2xl">
+                      <div className="text-center">
+                        <div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-sm text-secondary-500">Generating QR code...</p>
+                      </div>
+                    </div>
+                  ) : gymQR ? (
+                    <div className="flex flex-col sm:flex-row gap-6 items-start">
+                      {/* QR Image */}
+                      <div className="flex-shrink-0 bg-white border-2 border-secondary-200 rounded-2xl p-4 shadow-sm">
+                        <img
+                          src={gymQR.qr_image}
+                          alt="Gym QR Code"
+                          className="w-48 h-48 object-contain"
+                        />
+                        <p className="text-center text-xs text-secondary-400 mt-2">{gymQR.gym_name}</p>
+                      </div>
+
+                      {/* QR Details + Actions */}
+                      <div className="flex-1 space-y-4">
+                        <div className="bg-secondary-50 rounded-xl p-4">
+                          <p className="text-xs font-medium text-secondary-500 mb-1">QR Code Value</p>
+                          <p className="text-sm font-mono text-secondary-800 break-all">{gymQR.qr_code}</p>
+                        </div>
+
+                        <div className="bg-primary-50 border border-primary-100 rounded-xl p-4 space-y-2">
+                          <p className="text-sm font-medium text-primary-800">How it works</p>
+                          <ul className="text-sm text-primary-700 space-y-1">
+                            <li>• Member opens FitYatra app → Home → Check In</li>
+                            <li>• Scans this QR code with their camera</li>
+                            <li>• Attendance is recorded automatically</li>
+                            <li>• Member earns +10 points per visit</li>
+                            <li>• Streak is updated if they visit consecutively</li>
+                          </ul>
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            const link = document.createElement('a');
+                            link.href = gymQR.qr_image;
+                            link.download = `fityatra-gym-qr.png`;
+                            link.click();
+                          }}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-medium hover:bg-primary-700 transition-colors"
+                        >
+                          <Download size={16} />
+                          Download QR Code
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center h-48 bg-secondary-50 rounded-2xl border-2 border-dashed border-secondary-200">
+                      <QrCode size={40} className="text-secondary-300 mb-3" />
+                      <p className="text-secondary-500 text-sm">No QR code found</p>
+                      <button onClick={fetchGymQR} className="mt-3 text-primary-600 text-sm font-medium hover:underline">Try again</button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -384,6 +518,8 @@ const SettingsPage = () => {
                         <label className="block text-sm font-medium text-secondary-700 mb-2">Current Password</label>
                         <input
                           type="password"
+                          value={pwForm.current}
+                          onChange={e => setPwForm({ ...pwForm, current: e.target.value })}
                           className="w-full px-4 py-2.5 rounded-xl border border-secondary-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                         />
                       </div>
@@ -391,6 +527,8 @@ const SettingsPage = () => {
                         <label className="block text-sm font-medium text-secondary-700 mb-2">New Password</label>
                         <input
                           type="password"
+                          value={pwForm.newPw}
+                          onChange={e => setPwForm({ ...pwForm, newPw: e.target.value })}
                           className="w-full px-4 py-2.5 rounded-xl border border-secondary-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                         />
                       </div>
@@ -398,11 +536,19 @@ const SettingsPage = () => {
                         <label className="block text-sm font-medium text-secondary-700 mb-2">Confirm New Password</label>
                         <input
                           type="password"
+                          value={pwForm.confirm}
+                          onChange={e => setPwForm({ ...pwForm, confirm: e.target.value })}
                           className="w-full px-4 py-2.5 rounded-xl border border-secondary-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                         />
                       </div>
-                      <button className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors">
-                        Update Password
+                      {pwError && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{pwError}</p>}
+                      {pwSuccess && <p className="text-sm text-green-700 bg-green-50 px-3 py-2 rounded-lg">{pwSuccess}</p>}
+                      <button
+                        onClick={handleChangePassword}
+                        disabled={pwLoading}
+                        className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-50"
+                      >
+                        {pwLoading ? 'Updating...' : 'Update Password'}
                       </button>
                     </div>
                   </div>
