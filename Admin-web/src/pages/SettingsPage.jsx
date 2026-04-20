@@ -5,7 +5,6 @@ import {
   Building,
   Bell,
   Shield,
-  CreditCard,
   Mail,
   Globe,
   Clock,
@@ -20,10 +19,10 @@ import { getSettings, updateSettings, changePassword, getGymQRCode } from '../ap
 
 const defaultSettings = {
   profile: {
-    fullName: 'Admin User',
+    fullName: 'Admin',
     email: 'admin@fityatra.com',
-    phone: '+977 9841234567',
-    role: 'Super Admin'
+    phone: '+977 9745308154',
+    role: 'Admin'
   },
   gym: {
     name: 'FitYatra Gym & Fitness Center',
@@ -43,15 +42,7 @@ const defaultSettings = {
     capacityAlerts: true,
     weeklyAnalyticsDigest: false
   },
-  billing: {
-    currentPlan: 'Pro Plan',
-    planPrice: 5000,
-    billingHistory: [
-      { date: '2024-05-01', desc: 'Pro Plan - Monthly', amount: 5000, status: 'Paid' },
-      { date: '2024-04-01', desc: 'Pro Plan - Monthly', amount: 5000, status: 'Paid' },
-      { date: '2024-03-01', desc: 'Pro Plan - Monthly', amount: 5000, status: 'Paid' },
-    ]
-  }
+
 };
 
 const SettingsPage = () => {
@@ -173,7 +164,6 @@ const SettingsPage = () => {
     { id: 'gym', label: 'Gym Details', icon: Building },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'security', label: 'Security', icon: Shield },
-    { id: 'billing', label: 'Billing', icon: CreditCard },
   ];
 
   return (
@@ -588,57 +578,6 @@ const SettingsPage = () => {
               </div>
             )}
 
-            {/* Billing */}
-            {activeTab === 'billing' && (
-              <div className="p-6">
-                <h2 className="text-lg font-semibold text-secondary-900 mb-6">Billing & Subscription</h2>
-                
-                {/* Current Plan */}
-                <div className="p-6 bg-gradient-to-r from-primary-600 to-primary-700 rounded-2xl text-white mb-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-primary-100 text-sm">Current Plan</p>
-                      <h3 className="text-2xl font-bold mt-1">{settings.billing.currentPlan}</h3>
-                      <p className="text-primary-100 mt-2">Rs {settings.billing.planPrice.toLocaleString()} / month</p>
-                    </div>
-                    <button className="px-4 py-2 bg-white text-primary-600 rounded-lg text-sm font-medium hover:bg-primary-50 transition-colors">
-                      Upgrade Plan
-                    </button>
-                  </div>
-                </div>
-
-                {/* Billing History */}
-                <h3 className="font-medium text-secondary-900 mb-4">Billing History</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-secondary-200">
-                        <th className="pb-3 text-left text-sm font-semibold text-secondary-600">Date</th>
-                        <th className="pb-3 text-left text-sm font-semibold text-secondary-600">Description</th>
-                        <th className="pb-3 text-left text-sm font-semibold text-secondary-600">Amount</th>
-                        <th className="pb-3 text-left text-sm font-semibold text-secondary-600">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {settings.billing.billingHistory.map((item, idx) => (
-                        <tr key={idx} className="border-b border-secondary-100">
-                          <td className="py-4 text-sm text-secondary-600">
-                            {new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </td>
-                          <td className="py-4 text-sm text-secondary-900">{item.desc}</td>
-                          <td className="py-4 text-sm font-medium text-secondary-900">Rs {item.amount.toLocaleString()}</td>
-                          <td className="py-4">
-                            <span className="px-2 py-1 bg-success-light text-success-dark text-xs font-medium rounded-lg">
-                              {item.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>

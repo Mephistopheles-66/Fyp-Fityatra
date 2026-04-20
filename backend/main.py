@@ -11,7 +11,7 @@ import secrets
 import qrcode
 import io
 import base64
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ConfigDict
 
 from app.models.models import User, Gym, Attendance, Subscription, Workout, Article, Leaderboard
 from app.core.database import SessionLocal, engine, Base
@@ -148,6 +148,8 @@ class WorkoutCreate(BaseModel):
 
 
 class WorkoutResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: int
     exercise_name: str
@@ -646,18 +648,22 @@ def create_workout(
     db: Session = Depends(get_db)
 ):
     """Log a new workout session."""
-    workout = Workout(
-        user_id=current_user.id,
-        exercise_name=workout_data.exercise_name,
-        sets=workout_data.sets,
-        reps=workout_data.reps,
-        duration_minutes=workout_data.duration_minutes,
-        calories_burned=workout_data.calories_burned
-    )
-    db.add(workout)
-    db.commit()
-    db.refresh(workout)
-    return workout
+    try:
+        workout = Workout(
+            user_id=current_user.id,
+            exercise_name=workout_data.exercise_name,
+            sets=workout_data.sets,
+            reps=workout_data.reps,
+            duration_minutes=workout_data.duration_minutes,
+            calories_burned=workout_data.calories_burned
+        )
+        db.add(workout)
+        db.commit()
+        db.refresh(workout)
+        return workout
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.put("/workouts/{workout_id}", response_model=WorkoutResponse)

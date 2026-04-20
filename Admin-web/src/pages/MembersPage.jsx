@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Search, Download, Plus, MoreHorizontal, Mail, Phone,
+  Search, Plus, MoreHorizontal, Mail, Phone,
   Edit, Trash2, Eye, UserX, ChevronLeft, ChevronRight,
   RefreshCw, X, Save, User
 } from 'lucide-react';
@@ -310,9 +310,6 @@ const MembersPage = () => {
               </button>
             ))}
           </div>
-          <button className="inline-flex items-center gap-2 px-4 py-2 bg-secondary-100 text-secondary-700 rounded-xl text-sm font-medium hover:bg-secondary-200">
-            <Download size={16} />Export
-          </button>
         </div>
 
         {/* Table */}

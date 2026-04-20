@@ -1,10 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 
-// Use localhost on web, LAN IP on physical device
-const API_BASE_URL = Platform.OS === 'web'
-  ? 'http://localhost:8000'
-  : 'http://192.168.1.86:8000';
+// Dynamically resolve the backend host so this works on web, simulators, and
+// physical devices without ever hardcoding an IP address.
+function getApiBaseUrl(): string {
+  if (Platform.OS === 'web') return 'http://localhost:8000';
+
+  
+  // Stripping the port gives us the machine's current LAN IP.
+  const hostUri =
+    (Constants.expoConfig as any)?.hostUri ??
+    (Constants as any).manifest?.debuggerHost ??
+    (Constants as any).manifest2?.extra?.expoGo?.debuggerHost;
+
+  if (hostUri) {
+    const host = hostUri.split(':')[0];
+    return `http://${host}:8000`;
+  }
+
+  // Android emulator routes to host via 10.0.2.2
+  if (Platform.OS === 'android') return 'http://10.0.2.2:8000';
+
+  return 'http://localhost:8000'; // iOS simulator
+}
+
+const API_BASE_URL = getApiBaseUrl();
 
 class ApiService {
   private static instance: ApiService;
@@ -134,7 +155,11 @@ class ApiService {
     }
 
     if (!response.ok) {
-      throw new Error(data?.detail || 'Login failed');
+      const detail = data?.detail;
+      const message = Array.isArray(detail)
+        ? detail.map((d: any) => d.msg ?? d).join(', ')
+        : detail || 'Login failed';
+      throw new Error(message);
     }
 
     // Save JWT token for future requests
